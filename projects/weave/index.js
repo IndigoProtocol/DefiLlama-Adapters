@@ -14,8 +14,8 @@ async function tvl(api) {
 }
 
 module.exports = {
+  deadFrom: '2026-09-30',
       methodology: 'gets the balance of the strategy contract',
-  start: 5793963,
   kava: {
     tvl,
   }

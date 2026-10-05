@@ -1,44 +1,34 @@
-
 const sdk = require('@defillama/sdk')
 
-const http = require('../http')
-const { getEnv } = require('../env')
 const coreTokensAll = require('../coreAssets.json')
 const { transformBalances } = require('../portedTokens')
-const { log, getUniqueAddresses } = require('../utils')
+const { log, getUniqueAddresses, sliceIntoChunks } = require('../utils')
+const { GraphQLClient } = require("graphql-request");
 
-const coreTokens = Object.values(coreTokensAll.aptos)
+const aptos = sdk.chains.aptos
 
-const endpoint = () => getEnv('APTOS_RPC')
+const endpoint = () => aptos.getEndpoint({ chain: 'aptos' })
+const movementEndpoint = () => aptos.getEndpoint({ chain: 'move' })
 
-async function aQuery(api) {
-  return http.get(`${endpoint()}${api}`)
+const endpointMap = {
+  aptos: endpoint,
+  move: movementEndpoint,
 }
-async function getResources(account) {
-  const data = []
-  let lastData
-  let cursor
-  do {
-    let url = `${endpoint()}/v1/accounts/${account}/resources?limit=9999`
-    if (cursor) url += '&start=' + cursor
-    const res = await http.getWithMetadata(url)
-    lastData = res.data
-    data.push(...lastData)
-    sdk.log('fetched resource length', lastData.length)
-    cursor = res.headers['x-aptos-cursor']
-  } while (lastData.length === 9999)
+
+// raw GET against the node, `api` is the path (e.g. `/v1/accounts/0x1/resources`)
+async function aQuery(api, chain = 'aptos') {
+  return aptos.get({ chain, path: api })
+}
+
+async function getResources(account, chain = 'aptos') {
+  return aptos.getResources({ chain, account })
+}
+
+async function getResource(account, key, chain = 'aptos') {
+  if (typeof chain !== 'string') chain = 'aptos'
+  const data = await aptos.getResource({ chain, account, type: key })
+  if (data === null || data === undefined) throw new Error(`Failed to get resource ${key} of ${account} on ${chain}`)
   return data
-}
-
-async function getResource(account, key) {
-  let url = `${endpoint()}/v1/accounts/${account}/resource/${key}`
-  const { data } = await http.get(url)
-  return data
-}
-
-async function getCoinInfo(address) {
-  if (address === '0x1') return { data: { decimals: 8, name: 'Aptos' } }
-  return http.get(`${endpoint()}/v1/accounts/${address}/resource/0x1::coin::CoinInfo%3C${address}::coin::T%3E`)
 }
 
 function dexExport({
@@ -52,11 +42,13 @@ function dexExport({
     timetravel: false,
     misrepresentedTokens: true,
     aptos: {
-      tvl: async () => {
+      tvl: async (api) => {
+        const chain = api.chain
         const balances = {}
-        let pools = await getResources(account)
+        let pools = await getResources(account, chain)
         pools = pools.filter(i => i.type.includes(poolStr))
         log(`Number of pools: ${pools.length}`)
+        const coreTokens = Object.values(coreTokensAll[chain] ?? {})
         pools.forEach(i => {
           const reserve0 = token0Reserve(i)
           const reserve1 = token1Reserve(i)
@@ -64,6 +56,7 @@ function dexExport({
           const isCoreAsset0 = coreTokens.includes(token0)
           const isCoreAsset1 = coreTokens.includes(token1)
           const nonNeglibleReserves = reserve0 !== '0' && reserve1 !== '0'
+
           if (isCoreAsset0 && isCoreAsset1) {
             sdk.util.sumSingleBalance(balances, token0, reserve0)
             sdk.util.sumSingleBalance(balances, token1, reserve1)
@@ -78,65 +71,96 @@ function dexExport({
           }
         })
 
-        return transformBalances('aptos', balances)
+        return transformBalances(chain, balances)
       }
     }
   }
 }
 
-async function sumTokens({ balances = {}, owners = [], blacklistedTokens = [], tokens = [] }) {
-  owners = getUniqueAddresses(owners, true)
-  const resources = await Promise.all(owners.map(getResources))
-  resources.flat().filter(i => i.type.includes('::CoinStore')).forEach(i => {
-    const token = i.type.split('<')[1].replace('>', '')
-    if (tokens.length && !tokens.includes(token)) return;
-    if (blacklistedTokens.includes(token)) return;
-    sdk.util.sumSingleBalance(balances, token, i.data.coin.value)
-  })
-  return transformBalances('aptos', balances)
+// `/v1/accounts/{account}/balance/{token}` (coin type or fungible asset address)
+async function getBalance(account, token, chain = 'aptos') {
+  return aptos.get({ chain, path: `/v1/accounts/${account}/balance/${token}` })
 }
 
-async function getTableData({ table, data }) {
-  const response = await http.post(`${endpoint()}/v1/tables/${table}/item`, data)
-  return response
+const FA_BALANCES_QUERY = `query SumTokensFaBalances($addresses: [String!]!) {
+  current_fungible_asset_balances(where: { owner_address: { _in: $addresses } }) {
+    amount
+    asset_type
+  }
+}`
+
+async function sumTokens({ balances = {}, owners = [], blacklistedTokens = [], tokens = [], api, chain = 'aptos' }) {
+  if (api) chain = api.chain
+  const uniqueOwners = getUniqueAddresses(owners, true)
+  const validTokens = tokens.filter(token => !blacklistedTokens.includes(token));
+
+  // On aptos the indexer's `current_fungible_asset_balances` view returns balances for many owners in
+  // a single query (asset_type is the coin type for coin-standard assets, matching the REST /balance result),
+  // so we avoid the O(owners * tokens) per-call REST loop. Other chains (e.g. movement) have no such indexer.
+  if (chain === 'aptos') {
+    const tokenSet = new Set(validTokens)
+    for (const ownerChunk of sliceIntoChunks(uniqueOwners, 50)) {
+      const { current_fungible_asset_balances: rows } = await graphQLClient.request(FA_BALANCES_QUERY, { addresses: ownerChunk })
+      rows.forEach(({ amount, asset_type }) => {
+        if (!tokenSet.has(asset_type)) return;
+        sdk.util.sumSingleBalance(balances, asset_type, amount);
+      })
+    }
+    return transformBalances(chain, balances)
+  }
+
+  for (const owner of uniqueOwners) {
+    const balancesPerToken = await Promise.all(
+        validTokens.map(token => getBalance(owner, token))
+    );
+
+    validTokens.forEach((token, index) => {
+      sdk.util.sumSingleBalance(balances, token, balancesPerToken[index]);
+    });
+  }
+
+  return transformBalances(chain, balances)
 }
 
-async function function_view({ functionStr, type_arguments = [], args = [] }) {
-  const response = await http.post(`${endpoint()}/v1/view`, { "function": functionStr, "type_arguments": type_arguments, arguments: args })
-  return response
+// POST `/v1/tables/{table}/item` with the raw `{ key_type, value_type, key }` body
+async function getTableData({ table, data, chain = 'aptos' }) {
+  return aptos.post({ chain, path: `/v1/tables/${table}/item`, body: data })
+}
+
+async function function_view({ functionStr, type_arguments = [], args = [], ledgerVersion = undefined, chain = 'aptos' }) {
+  const response = await aptos.view({ chain, function: functionStr, typeArguments: type_arguments, args, ledgerVersion })
+  return response.length === 1 ? response[0] : response
 }
 
 function hexToString(hexString) {
-  if (hexString.startsWith('0x')) hexString = hexString.slice(2);
-  const byteLength = hexString.length / 2;
-  const byteArray = new Uint8Array(byteLength);
-
-  for (let i = 0; i < byteLength; i++) {
-    const hexByte = hexString.substr(i * 2, 2);
-    byteArray[i] = parseInt(hexByte, 16);
-  }
-
-  const decoder = new TextDecoder('utf-8');
-  const stringValue = decoder.decode(byteArray);
-
-  return stringValue
+  return aptos.hexToString(hexString)
 }
 
 function sumTokensExport(options) {
   return async (api) => sumTokens({ ...api, api, ...options })
 }
 
+const graphQLClient = new GraphQLClient("https://api.mainnet.aptoslabs.com/v1/graphql");
+
+// Given a timestamp (Date or unix seconds), returns the last ledger version at or before it.
+const timestampToVersion = async (timestamp, minBlock = 0, chain = 'aptos') => {
+  if (chain !== 'aptos') throw new Error('Unsupported chain');
+  const seconds = timestamp instanceof Date ? Math.floor(timestamp.getTime() / 1000) : Number(timestamp)
+  return aptos.getVersionAtTimestamp({ chain, timestamp: seconds, minBlock })
+}
+
 module.exports = {
   endpoint: endpoint(),
+  endpointMap,
   dexExport,
   aQuery,
-  getCoinInfo,
   getResources,
   getResource,
-  coreTokens,
+  coreTokensAptos: Object.values(coreTokensAll['aptos']),
   sumTokens,
   sumTokensExport,
   getTableData,
   function_view,
   hexToString,
+  timestampToVersion
 };

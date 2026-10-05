@@ -1,34 +1,15 @@
-// const { ApiPromise, WsProvider } = require("@polkadot/api");
+const { getStorage, decodeCompact } = require('../helper/chain/substrate')
 
-// const ASTR_DECIMALS = 18;
-
-// async function tvl() {
-//   const provider = new WsProvider("wss://astar.api.onfinality.io/public-ws");
-//   const api = new ApiPromise({
-//     provider,
-//   });
-
-//   await api.isReady;
-//   const era = await api.query.dappsStaking.currentEra();
-//   const result = await api.query.dappsStaking.generalEraInfo(era);
-//   const tvl = result.unwrap().staked.valueOf();
-//   const AstrLocked = tvl / 10 ** ASTR_DECIMALS;
-
-//   return {
-//     astar: AstrLocked,
-//   };
-// }
-
-// module.exports = {
-//   methodology:
-//     "TVL considers ASTR tokens deposited to the Dapps-Staking program",
-//   astar: { tvl },
-// };
-
-// This has been delisted
+// DappStaking.CurrentEraInfo: EraInfo { total_locked: Compact<Balance>, unlocking: Compact<Balance>, current_stake_amount, next_stake_amount }
+async function tvl() {
+  const eraInfo = await getStorage('astar_substrate', { pallet: 'DappStaking', item: 'CurrentEraInfo' })
+  const totalLocked = decodeCompact(eraInfo).value
+  return { astar: Number(totalLocked) / 1e18 }
+}
 
 module.exports = {
-  astar: {
-    tvl: () => ({})
-  }
+  timetravel: false,
+  methodology:
+    "Total value locked is the total amount of ASTR tokens deposited to the dApp Staking program",
+  astar: { tvl },
 }

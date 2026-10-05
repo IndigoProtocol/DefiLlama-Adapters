@@ -1,21 +1,25 @@
 const sdk = require('@defillama/sdk')
-const { get } = require('../http')
+const { PromisePool } = require('@supercharge/promise-pool')
 
-// const url = addr => 'https://chainz.cryptoid.info/ltc/api.dws?q=getbalance&a=' + addr
-const url = addr => 'https://ltc.tokenview.io/api/address/balancetrend/ltc/' + addr
+const { utxo } = sdk.chains
+const CHAIN = 'litecoin'
 
+// LTC balance in whole coins
 async function getBalance(addr) {
-  // return get(url(addr))
-  const {data} = await get(url(addr))
-  return +Object.values(data[0])[0]
+  const litoshis = await utxo.getBalance({ chain: CHAIN, address: addr })
+  return utxo.fromBaseUnits(litoshis, utxo.CHAINS[CHAIN].decimals)
 }
 
 async function sumTokens({ balances = {}, owners = [] }) {
   let total = 0
-  for (const owner of owners) {
+
+  await PromisePool
+  .withConcurrency(5)
+  .for(owners)
+  .process(async owner => {
     const balance = await getBalance(owner)
     total += balance
-  }
+  })
   sdk.util.sumSingleBalance(balances, 'litecoin', total)
   return balances
 }

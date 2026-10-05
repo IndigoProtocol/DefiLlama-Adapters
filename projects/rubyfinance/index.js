@@ -1,6 +1,6 @@
 const ADDRESSES = require('../helper/coreAssets.json')
 const { sumTokensExport } = require("../helper/unknownTokens")
-const { stakingUnknownPricedLP, staking } = require("../helper/staking")
+const { stakingPriceLP, staking } = require("../helper/staking")
 
 const wkavaAddress = ADDRESSES.kava.WKAVA;
 const rshareTokenAddress = "0x5547F680Ad0104273d0c007073B87f98dEF199c6";
@@ -14,14 +14,15 @@ const rubyUsdcLp = "0x5FF7D68eE6e5f0bbE211B3c0d010160e3cD27Db9";
 const Kavalps = [rubyKavaLp, rshareKavaLp, rubyRshareLp, rubyUsdcLp];
 
 module.exports = {
+  deadFrom: '2026-09-30',
   hallmarks: [
-    [1660521600, "incentives not given"]
+    ['2022-08-15', "incentives not given"]
   ],
   methodology:
     "Pool2 deposits consist of RUBY/USDC, RUBY/KAVA, RSHARE/KAVA and RUBY/RSHARE LP deposits while the staking TVL consists of the RSHARE tokens locked within the Boardroom contract.",
   kava: {
     tvl: staking(rshareRewardPoolAddress, wkavaAddress),
     pool2: sumTokensExport({ owner: rshareRewardPoolAddress, tokens: Kavalps, lps: Kavalps, resolveLP: true, useDefaultCoreAssets: true }),
-    staking: stakingUnknownPricedLP(boardroomAddress, rshareTokenAddress, "kava", rshareKavaLp),
+    staking: stakingPriceLP(boardroomAddress, rshareTokenAddress, rshareKavaLp),
   },
 };

@@ -1,32 +1,61 @@
+const sdk = require('@defillama/sdk')
 const { compoundV3Exports } = require('../helper/compoundV3')
+const { getConfig, getCache } = require('../helper/cache')
+const { get } = require('../helper/http')
 
-module.exports = compoundV3Exports({
-  ethereum: {
-    markets: [
-      '0xc3d688B66703497DAA19211EEdff47f25384cdc3', // USDC Market
-      '0xa17581a9e3356d9a858b789d68b4d866e593ae94', // ETH Market
-    ],
-  },
-  arbitrum: {
-    markets: [
-      '0xA5EDBDD9646f8dFF606d7448e414884C7d905dCA', // USDC.e Market
-      '0x9c4ec768c28520B50860ea7a15bd7213a9fF58bf', // USDC Market
-    ],
-  },
-  polygon: {
-    markets: ['0xF25212E676D1F7F89Cd72fFEe66158f541246445'], // USDC.e Market
-  },
-  base: {
-    markets: [
-      '0x9c4ec768c28520B50860ea7a15bd7213a9fF58bf', // USDbC Market
-      '0x46e6b214b524310239732D51387075E0e70970bf', // ETH Market
-      '0xb125E6687d4313864e53df431d5425969c15Eb2F', // USDC Market
-    ],
-  },
-  scroll: {
-    markets: ['0xB2f97c1Bd3bf02f5e74d13f02E3e26F93D77CE44'], // USDC Market
-  },
-  optimism: {
-    markets: ['0x2e44e174f7D53F0212823acC11C01A11d58c5bCB'], // USDC Matket
-  }
+const MARKETS_API = 'https://v3-api.compound.xyz/market/all-networks/all-contracts/summary'
+const CACHE_PROJECT = 'compound-v3/markets'
+
+// Markets come from MARKETS_API (append-only, cached). Only list a market here if the API misses it.
+// Chains must be listed so the adapter can export them; a new chain in the API is logged as a warning.
+const config = {
+  ethereum: { markets: [] },
+  arbitrum: { markets: [] },
+  polygon: { markets: [] },
+  base: { markets: [] },
+  scroll: { markets: [] },
+  optimism: { markets: [] },
+  mantle: { markets: [] },
+  ronin: { markets: [] },
+  unichain: { markets: [] },
+  linea: { markets: [] },
+}
+
+// chainId -> adapter chain name, preferring names already present in config
+const chainIdToName = {}
+Object.entries(sdk.providerListJSON ?? {}).forEach(([name, { chainId }]) => {
+  if (!chainId) return
+  if (!chainIdToName[chainId] || config[name]) chainIdToName[chainId] = name
 })
+
+// Append-only: previously cached markets + static list + whatever the API returns now
+async function fetchMarkets() {
+  const merged = {}
+  const add = (chain, m) => {
+    m = m.toLowerCase()
+    if (!merged[chain]) merged[chain] = []
+    if (!merged[chain].includes(m)) merged[chain].push(m)
+  }
+
+  Object.entries(config).forEach(([chain, { markets }]) => markets.forEach(m => add(chain, m)))
+  const cached = await getCache('config-cache', CACHE_PROJECT)
+  Object.entries(cached ?? {}).forEach(([chain, markets]) => Array.isArray(markets) && markets.forEach(m => add(chain, m)))
+
+  const res = await get(MARKETS_API)
+  res.forEach(({ chain_id, comet }) => {
+    const chain = chainIdToName[chain_id]
+    if (!chain) return sdk.log(`compound-v3: unknown chain id ${chain_id} in markets API`)
+    if (!config[chain]) sdk.log(`compound-v3: chain "${chain}" is in the markets API but not in the adapter config, add it`)
+    add(chain, comet.address)
+  })
+  return merged
+}
+
+// Resolve once per process: getConfig's in-memory cache resets every 30s, and this is called for every chain's tvl + borrowed
+let marketsPromise
+const getMarkets = () => {
+  if (!marketsPromise) marketsPromise = getConfig(CACHE_PROJECT, undefined, { fetcher: fetchMarkets })
+  return marketsPromise
+}
+
+module.exports = compoundV3Exports(config, { getMarkets })

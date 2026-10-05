@@ -1,7 +1,14 @@
-const abis = require("./abis");
+const abis = {
+  artGobblers: {
+    gooBalance: "function gooBalance(address user) view returns (uint256)",
+  },
+  goober: {
+    reserves: "function getReserves() view returns (uint256 _gooReserve, uint256 _gobblerReserve, uint32 _blockTimestampLast)",
+  },
+};
 
 module.exports = {
-  start: 1668410449,
+  start: '2022-11-14',
   methodology:
     "Counts GOO balance of the vault then sums it with the total multiplier reserve based on the vaults pricing of a multiplier in GOO",
 }

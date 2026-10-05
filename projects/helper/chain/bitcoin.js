@@ -1,46 +1,45 @@
+// Explorer transport (blockstream / mempool.space / blockbook, blockchain.info multiaddr batching and the
+// BITCOIN_CACHE_API bulk cache) lives in @defillama/sdk (`sdk.chains.utxo`); balances come back in satoshis
+// and are converted to BTC here so `sumTokens` keeps returning whole coins.
 const sdk = require('@defillama/sdk')
-const { get } = require('../http')
-const { getEnv } = require('../env')
+const { getUniqueAddresses } = require('../tokenMapping')
 
-const url = addr => 'https://blockstream.info/api/address/' + addr
+const { utxo } = sdk.chains
+const CHAIN = 'bitcoin'
+const DECIMALS = utxo.CHAINS[CHAIN].decimals
 
 const delay = 3 * 60 * 60 // 3 hours
-const balancesNow = {
 
-}
-
-async function getBalanceNow(addr) {
-  if (balancesNow[addr]) return balancesNow[addr]
-
-  const { chain_stats: {
-    funded_txo_sum, spent_txo_sum,
-  } } = await get(url(addr))
-
-  balancesNow[addr] =  (funded_txo_sum - spent_txo_sum) / 1e8
-  return balancesNow[addr]
-}
-
-async function sumTokens({ balances = {}, owners = [], timestamp }) {
-  if (typeof timestamp === "object" && timestamp.timestamp) timestamp = timestamp.timestamp
-  const bitBals = []
-  for (const addr of owners)
-    bitBals.push(await getBalance(addr, timestamp))
-  sdk.util.sumSingleBalance(balances, 'bitcoin', bitBals.reduce((a, i) => a + i, 0))
+async function sumTokensBlockchain({ balances = {}, owners = [], forceCacheUse, }) {
+  const sats = await utxo.getTotalBalance({ chain: CHAIN, addresses: owners, forceCacheUse })
+  sdk.util.sumSingleBalance(balances, 'bitcoin', utxo.fromBaseUnits(sats, DECIMALS))
   return balances
 }
 
-async function getBalance(addr, timestamp) {
+async function sumTokens({ balances = {}, owners = [], timestamp, forceCacheUse, }) {
+  if (typeof timestamp === "object" && timestamp.timestamp) timestamp = timestamp.timestamp
+  owners = getUniqueAddresses(owners, 'bitcoin')
   const now = Date.now() / 1e3
-  let balance = await getBalanceNow(addr)
 
-  if (!timestamp || (now - timestamp) < delay) return balance
+  if (!timestamp || (now - timestamp) < delay) {
+    try {
+      await sumTokensBlockchain({ balances, owners, forceCacheUse })
+      return balances
+    } catch (e) {
+      sdk.log('bitcoin sumTokens error', e.toString())
+    }
+  }
+  if (forceCacheUse) throw new Error('timestamp is too old, cant pull with forceCacheUse flag set')
 
-  let endpoint = `https://btc.getblock.io/${getEnv('GETBLOCK_KEY')}/mainnet/blockbook/api/v2/balancehistory/${addr}?fiatcurrency=btc&groupBy=86400&from=${timestamp}`
+  for (const addr of owners)
+    sdk.util.sumSingleBalance(balances, 'bitcoin', await getBalance(addr, timestamp))
+  return balances
+}
 
-  const response = await get(endpoint)
-  response.forEach(({ sent, received }) => balance += sent / 1e8 - received / 1e8)
-  sdk.log('bitcoin balance', addr, balance)
-  return balance
+// archive BTC balance (whole coins) at `timestamp`
+async function getBalance(addr, timestamp) {
+  const sats = await utxo.getBitcoinBalanceAt({ chain: CHAIN, address: addr, timestamp })
+  return utxo.fromBaseUnits(sats, DECIMALS)
 }
 
 module.exports = {

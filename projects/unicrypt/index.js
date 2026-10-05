@@ -1,71 +1,49 @@
-const sdk = require('@defillama/sdk');
 const { config, protocolPairs, tokens, stakingContracts,
-  ethereumContractData, bscContractData, polygonContractData,
-  avalancheContractData, gnosisContractData, arbitrumContractData, } = require('./config')
-
+  ethereumContractData, baseContractData, bscContractData, polygonContractData,
+  avalancheContractData, gnosisContractData, arbitrumContractData, optimismContractData, robinhoodContractData, } = require('./config')
+const { getCache, setCache, } = require("../helper/cache")
+const { vestingHelper, } = require("../helper/unknownTokens")
 const { stakings } = require("../helper/staking");
 const { pool2s } = require("../helper/pool2");
+const { getUniqueAddresses } = require('../helper/utils');
 
-const { vestingHelper } = require("../helper/unknownTokens")
+const project = 'bulky/unicrypt'
 
-function tvl(args) {
-  return async (timestamp, ethBlock, chainBlocks) => {
-    let totalBalances = {}
-    for (let i = 0; i < args.length; i++) {
-      const chain = args[i].chain
-      const contract = args[i].contract
-      let block = chainBlocks[chain]
-      const { output: totalDepositId } = await sdk.api.abi.call({
-        target: contract,
-        abi: args[i].getNumLockedTokensABI,
-        chain, block,
-      })
+function tvl(contracts) {
+  return async function tvl(api) {
+    const cache = (await getCache(project, api.chain)) || {}
+    if (!cache.vaults) cache.vaults = {}
 
-      let tokens = [];
-      const allDepositId = Array.from(Array(+totalDepositId).keys());
-      const lpAllTokens = (
-        await sdk.api.abi.multiCall({
-          abi: args[i].getLockedTokenAtIndexABI,
-          calls: allDepositId.map((num) => ({
-            target: contract,
-            params: num,
-          })),
-          chain: chain,
-          block: block
-        })
-      ).output
+    for (const entry of contracts) {
+      const vault = entry.contract.toLowerCase()
+      if (!cache.vaults[vault]) cache.vaults[vault] = { tokens: [], lastTotalDepositId: 0 }
+      const cCache = cache.vaults[vault]
 
-      lpAllTokens.forEach(lp => {
-        if (!lp.success) return;
-        const lpToken = lp.output
-        tokens.push(lpToken)
-      })
+      // only pull lock indices added since last run
+      const size = +await api.call({ target: vault, abi: entry.getNumLockedTokensABI, })
+      const calls = Array.from({ length: Math.max(0, size - cCache.lastTotalDepositId) }, (_, i) => ({ target: vault, params: i + cCache.lastTotalDepositId }))
+      cCache.lastTotalDepositId = size
 
-      const blacklist = [...(args[i].pool2 || [])]
+      const tokens = await api.multiCall({ abi: entry.getLockedTokenAtIndexABI, calls, permitFailure: true })
+      cCache.tokens = getUniqueAddresses([...cCache.tokens, ...tokens.filter(Boolean)])
 
-      if (chain === 'ethereum')
-        blacklist.push('0x72E5390EDb7727E3d4e3436451DADafF675dBCC0') // HANU
+      const blacklist = [...(entry.pool2 || [])]
+      if (api.chain === 'ethereum') blacklist.push('0x72E5390EDb7727E3d4e3436451DADafF675dBCC0') // HANU
 
-      let balances = await vestingHelper({
-        chain, block,
-        owner: contract,
-        useDefaultCoreAssets: true,
-        blacklist,
-        tokens,
-      })
-
-      for (const [token, balance] of Object.entries(balances))
-        sdk.util.sumSingleBalance(totalBalances, token, balance)
+      await vestingHelper({ api, cache, owner: vault, useDefaultCoreAssets: true, blacklist, tokens: cCache.tokens, })
     }
-    return totalBalances
+
+    await setCache(project, api.chain, cache)
   }
 }
 
 module.exports = {
-    methodology:
-    `Counts each LP pair's native token and 
-   stable balance, adjusted to reflect locked pair's value. 
-   Balances and merged across multiple 
+  isHeavyProtocol: true,
+  misrepresentedTokens: true,
+  methodology:
+    `Counts each LP pair's native token and
+   stable balance, adjusted to reflect locked pair's value.
+   Balances and merged across multiple
    locker and staking contracts to return sum TVL per chain`,
 
   ethereum: {
@@ -80,6 +58,9 @@ module.exports = {
       [protocolPairs.uncx_WETH],
       config.uniswapv2.chain)
   },
+  base: {
+    tvl: tvl(baseContractData)
+  },
   bsc: {
     tvl: tvl(bscContractData),
 
@@ -90,10 +71,10 @@ module.exports = {
   polygon: {
     tvl: tvl(polygonContractData)
   },
-  avax: {
-    tvl: tvl(avalancheContractData)
-  },
-  arbitrum: {    tvl: tvl(arbitrumContractData)  },
+  avax: { tvl: tvl(avalancheContractData) },
+  arbitrum: { tvl: tvl(arbitrumContractData) },
+  optimism: { tvl: tvl(optimismContractData) },
+  robinhood: { tvl: tvl(robinhoodContractData) },
   xdai: {
     tvl: tvl(gnosisContractData),
     pool2: pool2s([config.honeyswap.locker],
@@ -101,4 +82,3 @@ module.exports = {
       config.honeyswap.chain)
   },
 }
-

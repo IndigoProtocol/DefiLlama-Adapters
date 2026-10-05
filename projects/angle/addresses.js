@@ -4,7 +4,7 @@ const TreasuryTokenAddresses = {
         arbitrum: [
             ADDRESSES.arbitrum.USDC,
             '0xe4DDDfe67E7164b0FE14E218d80dC4C08eDC01cB',
-            // '0xFA5Ed56A203466CbBC2430a43c66b9D8723528E7', // agEUR
+            // ADDRESSES.arbitrum.EURA, // agEUR
         ],
         ethereum: [
             // '0x1a7e4e63778B4f12a199C062f3eFdD288afCBce8', // agEUR
@@ -14,7 +14,7 @@ const TreasuryTokenAddresses = {
             ADDRESSES.ethereum.CVX,
             '0x875773784Af8135eA0ef43b5a374AaD105c5D39e',
             '0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490',
-            '0x3432B6A60D23Ca0dFCa7761B7ab56459D9C964D0',
+            ADDRESSES.ethereum.FXS,
             '0x73968b9a57c6E53d41345FD57a6E6ae27d6CDB2F',
             '0x4da27a545c0c5B758a6BA100e3a049001de870f5',
             ADDRESSES.ethereum.USDC,
@@ -26,7 +26,7 @@ const TreasuryTokenAddresses = {
             '0x2F123cF3F37CE3328CC9B5b8415f9EC5109b45e7',
         ],
         optimism: [
-            '0x3c8b650257cfb5f272f799f5e2b4e65093a11a05',
+            ADDRESSES.optimism.VELO,
             // '0x9485aca5bbBE1667AD97c7fE7C4531a624C8b1ED', // agEUR
         ],
         polygon: [
@@ -48,9 +48,9 @@ const TreasuryTokenAddresses = {
     },
     guardian: {
         arbitrum: [
-            // '0xFA5Ed56A203466CbBC2430a43c66b9D8723528E7',
+            // ADDRESSES.arbitrum.EURA,
             ADDRESSES.arbitrum.USDC,
-            '0x463913D3a3D3D291667D53B8325c598Eb88D3B0e',
+            ADDRESSES.arbitrum.SLIZ,
         ],
         ethereum: [
             // '0x1a7e4e63778B4f12a199C062f3eFdD288afCBce8',
@@ -78,11 +78,11 @@ const TreasuryTokenAddresses = {
         bsc: [
             // '0x12f31B73D812C6Bb0d735a218c086d44D5fe5f89',
             ADDRESSES.bsc.USDT,
-            '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82',
+            ADDRESSES.bsc.CAKE,
         ],
         celo: [
             // '0xC16B81Af351BA9e64C1a069E3Ab18c244A1E3049',   // agEUR
-            '0xD8763CBa276a3738E6DE85b4b3bF5FDed6D6cA73'
+            ADDRESSES.celo.cEUR
         ],
     },
 };
@@ -122,7 +122,7 @@ const chains = [
 const tokens = {
     ethereum: {
         EURA: '0x1a7e4e63778B4f12a199C062f3eFdD288afCBce8',
-        stEUR: '0x004626A008B1aCdC4c74ab51644093b155e59A23',
+        stEUR: ADDRESSES.celo.STEUR,
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
         stUSD: '0x0022228a2cc5E7eF0274A7Baa600d44da5aB5776',
         bC3M: '0x2F123cF3F37CE3328CC9B5b8415f9EC5109b45e7',
@@ -132,8 +132,8 @@ const tokens = {
         bIB01: '0xCA30c93B02514f86d5C86a6e375E3A330B435Fb5',
     },
     arbitrum: {
-        EURA: '0xFA5Ed56A203466CbBC2430a43c66b9D8723528E7',
-        stEUR: '0x004626A008B1aCdC4c74ab51644093b155e59A23',
+        EURA: ADDRESSES.arbitrum.EURA,
+        stEUR: ADDRESSES.celo.STEUR,
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
         stUSD: '0x0022228a2cc5E7eF0274A7Baa600d44da5aB5776',
     },
@@ -141,20 +141,20 @@ const tokens = {
         EURA: '0x9485aca5bbBE1667AD97c7fE7C4531a624C8b1ED',
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
         stUSD: '0x0022228a2cc5E7eF0274A7Baa600d44da5aB5776',
-        VELO: '0x3c8B650257cFb5f272f799F5e2b4e65093a11a05',
+        VELO: ADDRESSES.optimism.VELO,
     },
     polygon: {
         EURA: '0xE0B52e49357Fd4DAf2c15e02058DCE6BC0057db4',
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
     },
     avax: {
-        sBUSD: ADDRESSES.avax.sBUSD,
+        sBUSD: '0xf04d3a8eb17b832fbebf43610e94bdc4fd5cf2dd',
         EURA: '0xAEC8318a9a59bAEb39861d10ff6C7f7bf1F96C57',
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
     },
     xdai: {
         EURA: '0x4b1E2c2762667331Bc91648052F646d1b0d35984',
-        stEUR: '0x004626A008B1aCdC4c74ab51644093b155e59A23',
+        stEUR: ADDRESSES.celo.STEUR,
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
         stUSD: '0x0022228a2cc5E7eF0274A7Baa600d44da5aB5776',
     },
@@ -165,7 +165,7 @@ const tokens = {
     },
     celo: {
         EURA: '0xC16B81Af351BA9e64C1a069E3Ab18c244A1E3049',
-        stEUR: '0x004626A008B1aCdC4c74ab51644093b155e59A23',
+        stEUR: ADDRESSES.celo.STEUR,
         USDA: '0x0000206329b97DB379d5E1Bf586BbDB969C63274',
         stUSD: '0x0022228a2cc5E7eF0274A7Baa600d44da5aB5776',
     },
